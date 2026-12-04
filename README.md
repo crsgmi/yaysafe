@@ -75,6 +75,11 @@ The static scanner looks for security-relevant behavior including:
 
 The scanner is Arch-aware. Operations involving `$pkgdir` and `$srcdir`, for example, are evaluated differently from equivalent operations against the live system.
 
+The scanner also checks literal local sources and install hooks with unusual extensions.
+When a relevant file is missing or cannot be inspected, yaysafe reports incomplete coverage
+and requires confirmation, or blocks if `policy.fail_closed` is enabled. This applies even
+when the model returns LOW.
+
 The LLM receives the static findings as evidence and provides additional context. This helps distinguish genuinely dangerous behavior from legitimate packaging patterns that happen to involve security-sensitive primitives.
 
 ## Risk levels

@@ -192,9 +192,14 @@ class Verdict:
     merged_findings: list[Finding] = field(default_factory=list)
     static_assessments: list[StaticAssessment] = field(default_factory=list)
 
+    @property
+    def coverage_incomplete(self) -> bool:
+        return any(finding.rule_id == "analysis-coverage" for finding in self.static_findings)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "package": self.package,
+            "coverage_incomplete": self.coverage_incomplete,
             "risk": self.risk.value,
             "confidence": self.confidence,
             "summary": self.summary,

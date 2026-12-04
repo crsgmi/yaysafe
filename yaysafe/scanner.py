@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shlex
 from pathlib import Path
 
 from yaysafe.config import ScannerConfig
@@ -79,7 +80,11 @@ def collect_files(root: Path, config: ScannerConfig) -> tuple[list[InspectedFile
     files: list[InspectedFile] = []
     skipped: list[str] = []
     total = 0
-    paths = sorted(_repository_paths(root), key=lambda p: (p.name not in PRIORITY_NAMES, str(p)))
+    referenced: set[str] = set()
+    paths = sorted(
+        _repository_paths(root),
+        key=lambda p: (p != root / "PKGBUILD", p.name not in PRIORITY_NAMES, str(p)),
+    )
     for path in paths:
         relative = path.relative_to(root).as_posix()
         if ".git" in path.relative_to(root).parts:
@@ -92,7 +97,7 @@ def collect_files(root: Path, config: ScannerConfig) -> tuple[list[InspectedFile
             skipped.append(f"{relative}: symlink -> {target}")
             continue
         try:
-            if not path.is_file() or not _candidate(path):
+            if not path.is_file() or (not _candidate(path) and relative not in referenced):
                 continue
             stat = path.stat(follow_symlinks=False)
         except OSError:
@@ -114,10 +119,27 @@ def collect_files(root: Path, config: ScannerConfig) -> tuple[list[InspectedFile
             skipped.append(f"{relative}: binary")
             continue
         files.append(InspectedFile(relative, text, len(data), path))
+        if relative == "PKGBUILD":
+            referenced = _local_references(text)
         total += len(data)
     if not any(item.relative_path == "PKGBUILD" for item in files):
         raise ScanError("retrieved repository has no readable PKGBUILD")
     return files, skipped
+
+
+def _local_references(pkgbuild: str) -> set[str]:
+    references = extract_install_hook_names(pkgbuild)
+    for match in re.finditer(r"(?m)^[ \t]*source(?:_[a-z0-9_]+)?=\(([^()]*)\)", pkgbuild):
+        try:
+            entries = shlex.split(match[1], comments=True)
+        except ValueError:
+            continue
+        references.update(entry for entry in entries if re.fullmatch(r"(?:\./)?[\w.+/-]+", entry))
+    return {
+        Path(name).as_posix()
+        for name in references
+        if name and not Path(name).is_absolute() and ".." not in Path(name).parts
+    }
 
 
 def content_digest(files: list[InspectedFile]) -> str:
@@ -226,11 +248,17 @@ def scan_repository(
         ),
     )
     findings = analyze_rules(files, metadata)
-    install_hooks = extract_install_hook_names(pkgbuild)
+    references = _local_references(pkgbuild)
+    inspected = {item.relative_path for item in files}
+    skipped_names = {item.partition(": ")[0] for item in skipped}
+    skipped.extend(
+        f"{name}: missing or not a regular file"
+        for name in sorted(references - inspected - skipped_names)
+    )
     for skipped_item in skipped:
         skipped_path, _, reason = skipped_item.partition(": ")
         suffix = Path(skipped_path).suffix.lower()
-        if suffix not in RELEVANT_SUFFIXES and skipped_path not in install_hooks:
+        if suffix not in RELEVANT_SUFFIXES and skipped_path not in references:
             continue
         findings.append(
             Finding(

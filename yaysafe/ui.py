@@ -97,6 +97,13 @@ class UI:
                 f"to {verdict.risk.value.upper()}"
             )
 
+        if verdict.coverage_incomplete:
+            self.status("Coverage", "incomplete")
+            self.findings(
+                finding
+                for finding in verdict.static_findings
+                if finding.rule_id == "analysis-coverage"
+            )
         if verbose:
             self.analysis_details(verdict)
             return
@@ -120,6 +127,7 @@ class UI:
             finding
             for finding in verdict.merged_findings
             if RISK_ORDER[finding.severity] >= RISK_ORDER[Risk.MEDIUM]
+            and finding.rule_id != "analysis-coverage"
         ]
         notes = [
             finding
@@ -146,7 +154,7 @@ class UI:
             print(file=self.out)
             self.section("Security notes")
             self.findings(notes, show_evidence=False)
-        else:
+        elif not verdict.coverage_incomplete:
             print(file=self.out)
             self.section("No significant security concerns detected.")
 

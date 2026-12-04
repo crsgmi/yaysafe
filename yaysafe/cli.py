@@ -108,7 +108,7 @@ def _profile(
     model: str,
 ) -> dict[str, object]:
     return {
-        "scanner": "rules-v5-shell-context-hardening",
+        "scanner": "rules-v6-local-reference-coverage",
         "max_file_size": config.scanner.max_file_size,
         "max_total_prompt_size": config.scanner.max_total_prompt_size,
         "max_repository_size": config.scanner.max_repository_size,
@@ -251,6 +251,12 @@ def _enforce_policy(
     update_count: int = 0,
 ) -> int | None:
     actions = [policy_action(verdict.risk, config.policy) for verdict, _ in results]
+    for index, (verdict, _) in enumerate(results):
+        if verdict.coverage_incomplete:
+            if config.policy.fail_closed:
+                actions[index] = PolicyAction.BLOCK
+            elif actions[index] == PolicyAction.ALLOW:
+                actions[index] = PolicyAction.CONFIRM
     update_mode = update_count > 0
     if update_mode and len(results) > 1:
         print(file=ui.out)
